@@ -19,6 +19,8 @@ _CORE_CLASSES = {
     "TestRelayLoopHttpLongPoll",
     "TestConnectHelpNewOptions",
     "TestConnectNoSubcommand",
+    "TestConnectDevWithoutAuthKit",
+    "TestWaitForShutdown",
 }
 
 
@@ -952,6 +954,60 @@ class TestConnectDevSubcommand:
         runner = CliRunner()
         result = runner.invoke(cli, ["connect", "dev"])
         assert result.exit_code == 0
+
+
+class TestConnectDevWithoutAuthKit:
+    """'beddel connect dev' runs without auth-github-kit, which init does not install."""
+
+    def test_dev_runs_without_auth_github_kit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import sys
+        import unittest.mock
+
+        for name in ("beddel_auth_github", "beddel_auth_github.provider"):
+            monkeypatch.setitem(sys.modules, name, None)  # import raises ImportError
+        # A stand-in uvicorn, so the test needs no serve kit either.
+        monkeypatch.setitem(sys.modules, "uvicorn", unittest.mock.MagicMock())
+        monkeypatch.setattr(
+            "beddel.cli.commands._build_runtime_app",
+            lambda *_a, **_kw: (unittest.mock.MagicMock(), 0, []),
+        )
+
+        async def _mock_shutdown(**_kw: Any) -> None:
+            return
+
+        monkeypatch.setattr("beddel.cli.commands._wait_for_shutdown", _mock_shutdown)
+
+        result = CliRunner().invoke(cli, ["connect", "dev"])
+
+        assert "Missing dependency" not in result.output
+        assert result.exit_code == 0
+
+
+class TestWaitForShutdown:
+    """A SIGTERM must wake the event loop, so 'connect dev' exits on timeout or Ctrl+C."""
+
+    def test_sigterm_ends_the_wait_promptly(self) -> None:
+        import asyncio
+        import os
+        import signal
+        import threading
+        import time
+
+        from beddel.cli.commands import _wait_for_shutdown
+
+        saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+        # A no-op handler first, so an early signal cannot end the test run.
+        signal.signal(signal.SIGTERM, lambda *_a: None)
+        timer = threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGTERM))
+        try:
+            timer.start()
+            start = time.monotonic()
+            asyncio.run(asyncio.wait_for(_wait_for_shutdown(), timeout=5.0))
+            assert time.monotonic() - start < 4.0
+        finally:
+            timer.cancel()
+            for sig, handler in saved.items():
+                signal.signal(sig, handler)
 
 
 class TestConnectRemoteSubcommand:

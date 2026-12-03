@@ -11,7 +11,7 @@
 # No LLM required. Direct form → save → confirmation.
 #
 # Usage (CLI):
-#   beddel run --bundled setup -i llm_provider="gemini" -i default_model="gemini-2.5-flash"
+#   beddel run --bundled setup -i llm_provider="gemini" -i default_model="gemini-3.5-flash-lite"
 #
 # Usage (browser):
 #   beddel launch → opens http://localhost:8080 with the A2UI renderer
@@ -43,7 +43,7 @@ input_schema:
     default_model:
       type: string
       description: Default model for the chosen provider.
-      default: "gemini-2.5-flash"
+      default: "gemini-3.5-flash-lite"
     project_name:
       type: string
       description: Project slug for identification.
@@ -113,7 +113,7 @@ steps:
               props:
                 label: Default Model
                 value: "$stepResult.load_state.result.default_model"
-                placeholder: "gemini-2.5-flash"
+                placeholder: "gemini-3.5-flash-lite"
             - type: TextInput
               id: project_name
               props:

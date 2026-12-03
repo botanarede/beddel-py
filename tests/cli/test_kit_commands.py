@@ -69,6 +69,7 @@ class TestKitInstall:
         runner = CliRunner()
         with (
             runner.isolated_filesystem(),
+            patch("beddel.cli.init.shutil.which", return_value="/usr/bin/uv"),
             patch("subprocess.run") as mock_run,
         ):
             mock_run.return_value = MagicMock(returncode=0)

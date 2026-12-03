@@ -352,14 +352,46 @@ def install_requirements(packages: Sequence[str], *, quiet: bool = False) -> boo
     return True
 
 
-def install_kit_deps(kit_name: str, pip_extras: str) -> bool:
-    """Install the Python package requirements declared for a kit.
+def install_manifest_deps(kit_path: Path) -> bool:
+    """Install the Python requirements a kit's ``kit.yaml`` declares.
+
+    The manifest list goes to the installer as is, so a specifier that
+    contains a comma (``litellm>=1.93,<2``) stays one requirement.
 
     Returns:
-        True if installation succeeded.
+        True if installation succeeded or nothing was declared.
     """
-    packages = [p.strip() for p in pip_extras.split(",") if p.strip()]
-    return install_requirements(packages, quiet=True)
+    kit_yaml_path = kit_path / "kit.yaml"
+    if not kit_yaml_path.exists():
+        return True
+
+    import yaml
+
+    with open(kit_yaml_path) as f:
+        manifest_data = yaml.safe_load(f) or {}
+    py_target = manifest_data.get("targets", {}).get("python", {})
+    pip_deps: list[str] = py_target.get("dependencies", [])
+    return install_requirements(pip_deps, quiet=True)
+
+
+def install_present_kits(db_path: Path, base: Path, kits: list[dict[str, str]]) -> bool:
+    """Install the declared deps of kits already on disk, then register them.
+
+    Used when every required kit is already present, so nothing is
+    downloaded.  Never calls :func:`install_required_kits`, which may
+    replace a local kit directory.
+
+    Returns:
+        True if every kit's dependencies installed.
+    """
+    all_ok = True
+    for kit_info in kits:
+        kit_path = base / kit_info["name"]
+        if not install_manifest_deps(kit_path):
+            all_ok = False
+            continue
+        register_kit_in_db(db_path, kit_info["name"], kit_path)
+    return all_ok
 
 
 def register_kit_in_db(
@@ -422,18 +454,7 @@ def install_required_kits(db_path: Path, kits_dir: Path, kits: list[dict[str, st
         kit_path = kits_dir / kit_name
 
         # Read deps from manifest (single source of truth)
-        kit_yaml_path = kit_path / "kit.yaml"
-        pip_deps: list[str] = []
-        if kit_yaml_path.exists():
-            import yaml
-
-            with open(kit_yaml_path) as f:
-                manifest_data = yaml.safe_load(f)
-            targets = manifest_data.get("targets", {})
-            py_target = targets.get("python", {})
-            pip_deps = py_target.get("dependencies", [])
-
-        if pip_deps and not install_kit_deps(kit_name, ",".join(pip_deps)):
+        if not install_manifest_deps(kit_path):
             all_ok = False
             continue
 
@@ -497,6 +518,7 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> None:
     click.echo("\nStep 2/3: Installing kits...")
     kit_names_needed = [k["name"] for k in all_kits]
     skip_download = False
+    kits_ok = True
 
     # BEDDEL_KIT_PATHS env var (dev environment override)
     env_kit_paths = os.environ.get("BEDDEL_KIT_PATHS", "")
@@ -508,8 +530,7 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> None:
                 if len(present) == len(kit_names_needed):
                     skip_download = True
                     click.echo(f"  ✓ All required kits found via BEDDEL_KIT_PATHS: {env_path}")
-                    for kit_info in all_kits:
-                        register_kit_in_db(db_path, kit_info["name"], env_path / kit_info["name"])
+                    kits_ok = install_present_kits(db_path, env_path, all_kits)
                     break
 
     # Configured kits_paths as fallback
@@ -524,12 +545,11 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> None:
                 if len(present) == len(kit_names_needed):
                     skip_download = True
                     click.echo(f"  ✓ All required kits already present in {first_path}")
-                    for kit_info in all_kits:
-                        register_kit_in_db(
-                            db_path, kit_info["name"], first_path / kit_info["name"]
-                        )
+                    kits_ok = install_present_kits(db_path, first_path, all_kits)
 
-    if not skip_download and not install_required_kits(db_path, kits_dir, all_kits):
+    if not skip_download:
+        kits_ok = install_required_kits(db_path, kits_dir, all_kits)
+    if not kits_ok:
         click.echo("\n⚠ Some kits failed. Run 'beddel init' again.", err=True)
         raise SystemExit(1)
 

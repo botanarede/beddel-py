@@ -16,30 +16,16 @@ steps:
   - id: greet
     primitive: llm
     config:
-      model: gemini/gemini-2.0-flash
+      model: gemini-3.5-flash-lite
       prompt: "Say hello and share a fun fact about $input.topic"
       temperature: 0.7
 ```
 
-```python
-import beddel
-
-beddel.setup()
-
-from beddel.domain.parser import WorkflowParser
-from beddel.domain.executor import WorkflowExecutor
-from beddel.domain.registry import PrimitiveRegistry
-from beddel.primitives import register_builtins
-from beddel_provider_litellm.adapter import LiteLLMAdapter
-
-workflow = WorkflowParser.parse(open("workflow.yaml").read())
-registry = PrimitiveRegistry()
-register_builtins(registry)
-
-result = await WorkflowExecutor(registry, provider=LiteLLMAdapter()).execute(
-    workflow, inputs={"topic": "astronomy"}
-)
+```bash
+beddel run workflow.yaml -i topic=astronomy
 ```
+
+New here? Start with the [Quickstart](#quickstart-from-a-github-clone): five commands, no API key.
 
 ## Without Beddel vs With Beddel
 
@@ -56,14 +42,14 @@ from litellm import acompletion
 async def pipeline(topic):
     # Step 1: research
     r1 = await acompletion(
-        model="gemini/gemini-2.0-flash",
+        model="gemini/gemini-3.5-flash-lite",
         messages=[{"role": "user", "content": f"Research {topic}"}],
     )
     # Step 2: summarize (retry logic)
     for attempt in range(3):
         try:
             r2 = await acompletion(
-                model="gemini/gemini-2.0-flash",
+                model="gemini/gemini-3.5-flash-lite",
                 messages=[
                     {"role": "user", "content": f"Summarize: {r1.choices[0].message.content}"}
                 ],
@@ -84,13 +70,13 @@ steps:
   - id: research
     primitive: llm
     config:
-      model: gemini/gemini-2.0-flash
+      model: gemini-3.5-flash-lite
       prompt: "Research $input.topic"
 
   - id: summarize
     primitive: llm
     config:
-      model: gemini/gemini-2.0-flash
+      model: gemini-3.5-flash-lite
       prompt: "Summarize: $stepResult.research.content"
     execution_strategy:
       type: retry
@@ -106,63 +92,156 @@ steps:
 The YAML version gets you retry with backoff, tracing, lifecycle hooks, and streaming — for free.
 
 
-## Install
+## Prerequisites
+
+- Python 3.12 or newer.
+- git on both paths: `beddel init` uses it to fetch the kits.
+- For the GitHub clone path: [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13 or newer.
+- For the PyPI path: pip, which `python3 -m venv` provides.
+- An API key only for the [LLM example](#llm-example): a free Gemini key from [Google AI Studio](https://aistudio.google.com/apikey). The quickstarts need no key.
+
+## Quickstart: from PyPI
+
+> Needs a `beddel` release newer than 0.1.11. Until it is published, use the GitHub clone path below.
+
+`beddel init --provider gemini --yes` sparse-clones three kits (`serve-fastapi-kit`, `ag-ui-kit`, `provider-gemini-kit`) from the `main` branch of [github.com/botanarede/beddel](https://github.com/botanarede/beddel) into `~/.config/beddel/kits`, installs their Python dependencies into the active environment, and creates a SQLite registry in `~/.config/beddel/`. `--provider` is required, and `--yes` only skips the confirmation prompt.
 
 ```bash
-pip install beddel        # slim core (3 deps: pydantic, pyyaml, click)
-beddel init               # provisions SQLite registry and downloads required kits
-beddel launch             # opens the browser with the interactive flow runner
-```
-
-`beddel init` downloads `serve-fastapi-kit`, `ag-ui-kit`, and `provider-gemini-kit` from the GitHub `kits/` directory and pip-installs their dependencies. Use `--provider litellm` to install `provider-litellm-kit` instead. Add more kits later with `beddel kit install <kit-name>`, or run `beddel kit install` (no arguments) to browse all available kits interactively.
-
-Requires Python 3.12+.
-
-## Quickstart: `beddel launch`
-
-The fastest way to start using Beddel. Three commands, no YAML authoring required:
-
-```bash
+python3 -m venv .venv && . .venv/bin/activate
 pip install beddel
-beddel init
-beddel launch
+beddel init --provider gemini --yes
+cat > hello-nollm.yaml <<'EOF'
+id: hello-nollm
+name: Hello without an LLM
+steps:
+  - id: greet
+    primitive: output-generator
+    config:
+      template: "hello $input.who"
+      format: text
+EOF
+beddel run hello-nollm.yaml -i who=Ana
 ```
 
-Your browser opens at `http://localhost:8080` with a visual interface:
+## Quickstart: from a GitHub clone
 
-**First run (onboarding wizard):**
-- A browser-based form lets you pick your LLM provider, default model, and project name
-- Settings are stored locally in SQLite (personal prefs) and `config.json` (project infra)
-- No YAML editing, no code — just fill the form and click Save
-
-**After onboarding:**
-- `beddel launch` becomes a visual flow runner
-- Shows all discovered flows: bundled ones (`hello`, `create-workflow`) plus any YAML files in your configured `flows_paths`
-- Flows with missing kit dependencies are flagged with install instructions
-- Run flows interactively from the browser with A2UI forms
-- **Create Workflow** wizard: describe what you want to automate in plain English, pick complexity, and Beddel generates the YAML for you — saved to your flows directory and immediately runnable
-- **Agent Engine Sidebar** (collapsible panel on the right): chat with deployed Vertex AI Agent Engine agents directly from the browser. Requires `gcloud auth application-default login` and a deployed agent on Vertex AI
-
-Options:
+`uv run beddel init --provider gemini --yes` does the same as on the PyPI path: it sparse-clones the three kits from the `main` branch of [github.com/botanarede/beddel](https://github.com/botanarede/beddel) into `~/.config/beddel/kits` and installs their Python dependencies into the clone's `.venv`.
 
 ```bash
-beddel launch                   # default: port 8080, opens browser
-beddel launch --port 3000       # custom port
-beddel launch --no-browser      # headless (for remote/SSH usage)
+git clone https://github.com/botanarede/beddel-py.git && cd beddel-py
+uv sync --locked
+uv run beddel init --provider gemini --yes
+cat > hello-nollm.yaml <<'EOF'
+id: hello-nollm
+name: Hello without an LLM
+steps:
+  - id: greet
+    primitive: output-generator
+    config:
+      template: "hello $input.who"
+      format: text
+EOF
+uv run beddel run hello-nollm.yaml -i who=Ana
 ```
 
-> **Python API users:** Call `beddel.setup()` before importing kit modules. This activates kit paths. CLI commands (`beddel run`, `beddel serve`, `beddel launch`) handle this automatically.
+The last command prints:
 
-### Developer setup (contributors)
+```text
+[greet]
+hello Ana
+```
+
+The examples below use `uv run beddel` from the clone. From a PyPI install, drop the `uv run` prefix.
+
+## Next steps
+
+Serve the flow over HTTP and check the health endpoint (start-up can take 15 seconds or more):
 
 ```bash
-git clone https://github.com/botanarede/beddel-py && cd beddel-py
-python -m venv src/beddel-py/.venv
-source src/beddel-py/.venv/bin/activate
-pip install -r src/beddel-py/requirements-dev.txt
+uv run beddel serve --host 127.0.0.1 --port 8000 -w hello-nollm.yaml
+curl http://127.0.0.1:8000/health    # in a second terminal
 ```
 
-This installs the package in editable mode plus the test, lint, and publish tooling (`pytest`, `ruff`, `mypy`, `build`, `twine`).
+Open the browser flow runner at `http://localhost:8080`, which lists the bundled example flows (`hello`, `sum-two-numbers`, `create-workflow`). Those flows call Gemini, so they need the key from the [LLM example](#llm-example):
+
+```bash
+uv run beddel launch                 # add --no-browser on a remote or SSH host
+```
+
+## LLM example
+
+Export your key, write a one-step `llm` flow and run it:
+
+```bash
+export GOOGLE_API_KEY="your-key-here"
+cat > workflow.yaml <<'EOF'
+id: hello-llm
+name: Hello with Gemini
+requires_kits:
+  - provider-gemini-kit
+input_schema:
+  type: object
+  properties:
+    topic: { type: string }
+  required: [topic]
+steps:
+  - id: greet
+    primitive: llm
+    config:
+      model: gemini-3.5-flash-lite
+      prompt: "Say hello and share one fun fact about $input.topic"
+EOF
+uv run beddel run workflow.yaml -i topic=astronomy
+```
+
+`provider-gemini-kit` reads `GOOGLE_API_KEY` first. `GEMINI_API_KEY` is accepted when `GOOGLE_API_KEY` is unset. With neither set, the kit falls back to Vertex AI Application Default Credentials. The `model` is the raw Gemini model id, with no `gemini/` prefix.
+
+## Python usage
+
+Save this as `snippet.py` next to the `workflow.yaml` of the LLM example and run `uv run python snippet.py`:
+
+```python
+import asyncio
+from pathlib import Path
+
+import beddel
+
+beddel.setup()  # puts the kits installed by `beddel init` on sys.path
+
+from beddel.domain.executor import WorkflowExecutor
+from beddel.domain.models import DefaultDependencies
+from beddel.domain.parser import WorkflowParser
+from beddel.domain.registry import PrimitiveRegistry
+from beddel.primitives import register_builtins
+from beddel_provider_gemini.adapter import GeminiLLMProvider
+
+
+async def main() -> None:
+    workflow = WorkflowParser.parse(Path("workflow.yaml").read_text())
+    registry = PrimitiveRegistry()
+    register_builtins(registry)
+    deps = DefaultDependencies(llm_provider=GeminiLLMProvider())
+    executor = WorkflowExecutor(registry, deps=deps)
+    result = await executor.execute(workflow, inputs={"topic": "astronomy"})
+    print(result["step_results"]["greet"]["content"])
+
+
+asyncio.run(main())
+```
+
+Call `beddel.setup()` before importing a kit module such as `beddel_provider_gemini`. The CLI commands do this for you.
+
+## Contributor setup
+
+```bash
+git clone https://github.com/botanarede/beddel-py.git && cd beddel-py
+uv sync --locked
+uv run pytest -q
+uv run ruff check . && uv run ruff format --check .
+uv run mypy src/
+```
+
+`uv sync --locked` installs the package in editable mode with the locked dev tools (`pytest`, `ruff`, `mypy`). The test run writes `~/.config/beddel/index.db`; if you run `beddel init` after it, see [Troubleshooting](#troubleshooting).
 
 ## Why Beddel
 
@@ -176,78 +255,6 @@ This installs the package in editable mode plus the test, lint, and publish tool
 - Multi-agent coordination, event-driven execution, skill composition
 - MCP client (stdio + SSE) for tool discovery and invocation
 - Hexagonal architecture — swap adapters without touching domain logic
-
-## Usage: YAML + CLI
-
-For developers who prefer writing YAML directly and running from the terminal:
-
-### 1. Set your API key
-
-Get a free key from [Google AI Studio](https://aistudio.google.com/apikey):
-
-```bash
-export GEMINI_API_KEY="your-key-here"
-```
-
-### 2. Create `workflow.yaml`
-
-```yaml
-id: hello-world
-name: Hello World
-
-input_schema:
-  type: object
-  properties:
-    topic: { type: string }
-  required: [topic]
-
-steps:
-  - id: greet
-    primitive: llm
-    config:
-      model: gemini/gemini-2.0-flash
-      prompt: "Say hello and share one fun fact about $input.topic"
-      temperature: 0.7
-```
-
-### 3. Run it
-
-**CLI:**
-
-```bash
-beddel run workflow.yaml -i topic=astronomy
-```
-
-**Python:**
-
-```python
-import asyncio
-import beddel
-from pathlib import Path
-
-beddel.setup()
-
-from beddel.domain.executor import WorkflowExecutor
-from beddel.domain.parser import WorkflowParser
-from beddel.domain.registry import PrimitiveRegistry
-from beddel.primitives import register_builtins
-from beddel_provider_litellm.adapter import LiteLLMAdapter
-
-
-async def main():
-    workflow = WorkflowParser.parse(Path("workflow.yaml").read_text())
-    registry = PrimitiveRegistry()
-    register_builtins(registry)
-    result = await WorkflowExecutor(registry, provider=LiteLLMAdapter()).execute(
-        workflow, inputs={"topic": "astronomy"}
-    )
-    print(result["step_results"]["greet"]["content"])
-
-
-asyncio.run(main())
-```
-
-> Model names use [LiteLLM format](https://docs.litellm.ai/) (`provider/model`).
 
 ## Primitives
 
@@ -326,15 +333,16 @@ Each kit declares its own pip dependencies in `kit.yaml`. The `install` command 
 
 **OpenTelemetry** — Opt-in tracing with workflow, step, and primitive-level spans. Token usage tracking per step. Zero overhead when disabled.
 
+With `observability-otel-kit` installed, pass the tracer in the same `DefaultDependencies` as the [Python usage](#python-usage) snippet:
+
 ```python
-import beddel
-
-beddel.setup()
-
 from beddel_observability_otel.adapter import OpenTelemetryAdapter
 
-tracer = OpenTelemetryAdapter(service_name="my-app")
-executor = WorkflowExecutor(registry, provider=adapter, tracer=tracer)
+deps = DefaultDependencies(
+    llm_provider=GeminiLLMProvider(),
+    tracer=OpenTelemetryAdapter(service_name="my-app"),
+)
+executor = WorkflowExecutor(registry, deps=deps)
 ```
 
 **Langfuse** — Drop-in adapter for [Langfuse](https://langfuse.com/) with token usage, latency, and cost attribution.
@@ -377,8 +385,8 @@ Endpoints: `POST /workflows/{id}` (SSE response), `GET /health`.
 
 ```bash
 # Getting started
-beddel init                                      # provision registry + download kits
-beddel launch                                    # open the browser flow runner (onboarding on first run)
+beddel init --provider gemini --yes              # provision registry + download kits (or litellm, adk)
+beddel launch                                    # open the browser flow runner
 beddel launch --port 3000 --no-browser           # custom port, headless mode
 
 # Running workflows
@@ -386,7 +394,7 @@ beddel validate workflow.yaml                    # validate YAML schema
 beddel run workflow.yaml -i topic=astronomy      # execute workflow
 beddel run workflow.yaml -i topic=ai --json-output  # machine-readable output
 beddel serve -w workflow.yaml --port 8000        # start HTTP/SSE server
-beddel serve -w workflow.yaml --mcp              # serve as MCP server (stdio)
+beddel serve -w workflow.yaml --mcp              # serve as MCP server (stdio; needs serve-mcp-kit)
 
 # Kit management
 beddel kit install                               # interactive discovery (browse + select)
@@ -400,7 +408,7 @@ beddel kit disable <name>                        # disable a kit without uninsta
 beddel kit export workflow.yaml --format skill   # export as skill/kit/mcp/endpoint
 
 # Flow management
-beddel flow list                                 # list discovered flows
+beddel flow list                                 # list indexed flows (empty until launch or serve runs)
 beddel flow enable <flow-id>                     # enable a flow
 beddel flow disable <flow-id>                    # disable a flow
 
@@ -411,24 +419,13 @@ beddel config reset                              # reset to defaults
 
 # Utilities
 beddel list-primitives                           # list registered primitives
-beddel connect                                   # authenticate with Beddel Cloud
-beddel status                                    # show connection status
+beddel connect dev                               # local runtime for a local dashboard (no auth)
+beddel connect                                   # authenticate with Beddel Cloud (needs auth-github-kit)
+beddel status                                    # show connection status (needs auth-github-kit)
 beddel version                                   # print version
 ```
 
-## Examples
-
-The [`examples/`](./examples/) directory contains ready-to-run workflows:
-
-| Example | What it demonstrates |
-|---------|---------------------|
-| [`research-pipeline.yaml`](./examples/research-pipeline.yaml) | Sequential multi-step, `$stepResult` cross-references, retry |
-| [`email-classifier.yaml`](./examples/email-classifier.yaml) | `if/then/else` branching, retry + skip strategies |
-| [`chat-with-guardrail.yaml`](./examples/chat-with-guardrail.yaml) | Multi-turn conversation, output validation |
-
-```bash
-beddel run examples/research-pipeline.yaml -i topic="AI agents" -i depth="brief"
-```
+`beddel init` installs `serve-fastapi-kit`, `ag-ui-kit` and the provider kit only. `serve-mcp-kit` and `auth-github-kit` are separate kits.
 
 ## Architecture
 
@@ -470,7 +467,7 @@ Hexagonal Architecture (Ports & Adapters) with a Solution Kit ecosystem. The dom
 
 **Kit Discovery CLI** — Interactive `beddel kit install` (no arguments) browses all available kits with descriptions. Enable/disable kits via `beddel kit enable/disable`.
 
-**MCP Server Kit** — Expose any YAML workflow as an MCP server with `beddel serve-mcp`. Any MCP-compatible agent (Claude, Cursor, Kiro) can connect and execute your workflows.
+**MCP Server Kit** — Expose any YAML workflow as an MCP server with `beddel serve --mcp`. Any MCP-compatible agent (Claude, Cursor, Kiro) can connect and execute your workflows.
 
 **A2A Protocol** — Agent-to-Agent server and client. Register Beddel workflows as A2A agents discoverable by other agents on the network.
 
@@ -484,17 +481,27 @@ Hexagonal Architecture (Ports & Adapters) with a Solution Kit ecosystem. The dom
 
 **Bridge ADK v2** — Updated ADK bridge kit to google-adk 2.x API.
 
-## Development
+## Troubleshooting
 
-```bash
-git clone https://github.com/botanarede/beddel-py.git
-cd beddel-py
-pip install -r requirements-dev.txt
+Find the text your command printed in the first column.
 
-pytest                  # 2000+ tests
-ruff check . && ruff format .
-mypy src/
-```
+| Exact text | Cause | Fix |
+|---|---|---|
+| `Error: Missing option '--provider'. Choose from: gemini, litellm, adk` (click may print the choices one per line) | `beddel init` has no default provider | `beddel init --provider gemini --yes` |
+| `NOT NULL constraint failed: kit_index.discovered_at` | `~/.config/beddel/index.db` was created by something other than init, for example a `uv run pytest -q` run before the first init | `beddel init --provider gemini --yes --force` (recreates the database) |
+| `Proceed? [Y/n]: Aborted!` | init asked for confirmation without a terminal | add `--yes` |
+| `Some kits failed. Run 'beddel init' again.` | a kit or one of its Python dependencies failed to install | fix the error printed above it, then re-run init |
+| `No module named pip` or `No Python package installer available` | neither uv nor pip can install the kit dependencies | install uv, or use a `python3 -m venv` environment |
+| `Missing dependencies. Install the kit packages: beddel init --provider <name> --yes` (launch, serve) | the kit Python packages are not importable | `beddel init --provider gemini --yes` |
+| `Missing dependency. Install missing kits: beddel init` (`connect --status`, `status`) | `auth-github-kit` is not installed by init | not needed for local use; `beddel connect dev` works without it |
+| `BEDDEL-PRIM-003: Missing 'llm_provider' in execution context deps` | the runtime has no LLM provider, usually because no API key is set | `export GOOGLE_API_KEY=...` |
+| `DefaultCredentialsError: Your default credentials were not found` (Python usage) | `GeminiLLMProvider()` found no API key and no Vertex AI credentials | `export GOOGLE_API_KEY=...` |
+| `Gemini authentication failure for model` | the API key was rejected, or no key was set and Vertex AI credentials were used | `export GOOGLE_API_KEY=...` with a valid key |
+| `Gemini model '<id>' not available` | a retired model id, or a `gemini/` prefix | `model: gemini-3.5-flash-lite` |
+| `BEDDEL-PRIM-001: Primitive not found: 'decide'` | `decide` is not a built-in primitive | use a primitive from `beddel list-primitives` |
+| `BEDDEL-RESOLVE-001: Unresolvable variable` | punctuation glued to a variable, as in `$input.name.` | put a space after the variable |
+| `uv: command not found` | uv is not installed | install uv 0.13 or newer, or use the PyPI path |
+| `requires a different Python` (pip) or `is incompatible with the project's Python requirement` (uv) | Python below 3.12 | use Python 3.12 or newer |
 
 ## Links
 

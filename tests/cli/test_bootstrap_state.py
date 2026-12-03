@@ -167,6 +167,143 @@ def test_init_rejects_unknown_provider() -> None:
 
 
 # ---------------------------------------------------------------------------
+# initialize — kits already present still get their declared dependencies
+# ---------------------------------------------------------------------------
+
+_LITELLM_REQ = "litellm>=1.93,<2"
+
+
+def _install_kits_with_deps(kits_dir: Path, deps: dict[str, list[str]]) -> None:
+    """Create kits whose manifests declare Python dependencies."""
+    for name, requirements in deps.items():
+        kit = kits_dir / name
+        kit.mkdir(parents=True, exist_ok=True)
+        dep_lines = "".join(f"      - '{req}'\n" for req in requirements)
+        (kit / "kit.yaml").write_text(
+            f"name: {name}\nversion: 0.1.0\ntargets:\n  python:\n    dependencies:\n{dep_lines}"
+        )
+
+
+def _litellm_kit_deps() -> dict[str, list[str]]:
+    names = [k["name"] for k in REQUIRED_KITS + PROVIDER_KITS["litellm"]]
+    deps = {name: [f"{name}-dep>=1.0"] for name in names}
+    deps["provider-litellm-kit"] = [_LITELLM_REQ]
+    return deps
+
+
+@pytest.fixture
+def isolated_init(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
+    """Point init at a temp data dir and record every dependency install."""
+    from beddel.cli import init as init_mod
+
+    monkeypatch.setattr(init_mod, "BEDDEL_DATA_DIR", tmp_path / "data")
+    monkeypatch.delenv("BEDDEL_KIT_PATHS", raising=False)
+
+    def _no_download(*_a: object, **_k: object) -> bool:
+        raise AssertionError("present kits must not be downloaded again")
+
+    monkeypatch.setattr(init_mod, "install_required_kits", _no_download)
+
+    calls: list[list[str]] = []
+
+    def _record(packages: list[str], *, quiet: bool = False) -> bool:
+        calls.append(list(packages))
+        return True
+
+    monkeypatch.setattr(init_mod, "install_requirements", _record)
+    return calls
+
+
+def test_init_installs_deps_of_kits_already_present(
+    isolated_init: list[list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Present kits are not just registered: their declared deps get installed."""
+    from beddel.cli.init import initialize
+
+    kits_dir = tmp_path / "kits"
+    deps = _litellm_kit_deps()
+    _install_kits_with_deps(kits_dir, deps)
+    monkeypatch.setattr("beddel.cli.config.resolve_kits_paths", lambda: [kits_dir])
+
+    initialize("litellm", kits_dir)
+
+    assert sorted(map(tuple, isolated_init)) == sorted(tuple(v) for v in deps.values())
+    assert [_LITELLM_REQ] in isolated_init, "a comma requirement stays one element"
+
+
+def test_init_installs_deps_of_kits_found_via_env_paths(
+    isolated_init: list[list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The BEDDEL_KIT_PATHS branch installs declared deps as well."""
+    from beddel.cli.init import initialize
+
+    env_dir = tmp_path / "env-kits"
+    _install_kits_with_deps(env_dir, _litellm_kit_deps())
+    monkeypatch.setenv("BEDDEL_KIT_PATHS", str(env_dir))
+    monkeypatch.setattr("beddel.cli.config.resolve_kits_paths", lambda: [])
+
+    initialize("litellm", tmp_path / "unused")
+
+    assert [_LITELLM_REQ] in isolated_init
+
+
+def test_init_exits_1_when_a_present_kit_dep_fails(
+    isolated_init: list[list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failed dependency install of a present kit is a failed init."""
+    from beddel.cli import init as init_mod
+
+    kits_dir = tmp_path / "kits"
+    _install_kits_with_deps(kits_dir, _litellm_kit_deps())
+    monkeypatch.setattr("beddel.cli.config.resolve_kits_paths", lambda: [kits_dir])
+    monkeypatch.setattr(init_mod, "install_requirements", lambda *_a, **_k: False)
+
+    with pytest.raises(SystemExit) as exc_info:
+        init_mod.initialize("litellm", kits_dir)
+
+    assert exc_info.value.code == 1
+
+
+def test_install_required_kits_keeps_comma_requirement_whole(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A downloaded kit's ``litellm>=1.93,<2`` reaches the installer as one element."""
+    from beddel.cli import init as init_mod
+
+    calls: list[list[str]] = []
+
+    def _record(packages: list[str], *, quiet: bool = False) -> bool:
+        calls.append(list(packages))
+        return True
+
+    kits_dir = tmp_path / "kits"
+
+    def _fake_install_kit(name: str, dest: Path, mode: str = "full") -> Path:
+        _install_kits_with_deps(dest, {name: [_LITELLM_REQ]})
+        return dest / name
+
+    monkeypatch.setattr(init_mod, "install_requirements", _record)
+    monkeypatch.setattr("beddel.kit_manager.sources.install_kit", _fake_install_kit)
+    db_path = tmp_path / "data" / "index.db"
+    monkeypatch.setattr(init_mod, "BEDDEL_DATA_DIR", tmp_path / "data")
+    init_mod.provision_sqlite()
+
+    kits = [{"name": "provider-litellm-kit", "reason": "test"}]
+    assert init_mod.install_required_kits(db_path, kits_dir, kits) is True
+    assert calls == [[_LITELLM_REQ]]
+
+
+def test_bundled_flows_name_no_retired_gemini_model() -> None:
+    """Bundled flows must not name a Gemini model that was shut down."""
+    from beddel.flows import BUNDLED_WORKFLOWS, get_bundled_workflow_path
+
+    for name in BUNDLED_WORKFLOWS:
+        text = get_bundled_workflow_path(name).read_text()
+        assert "gemini-2.5-flash" not in text, name
+        assert "gemini-2.0-flash" not in text, name
+
+
+# ---------------------------------------------------------------------------
 # _persist_kits_dir — the chosen directory is the consent
 # ---------------------------------------------------------------------------
 

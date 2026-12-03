@@ -196,16 +196,20 @@ class TestJSONFileStateStore:
         state_dir.mkdir()
         target = state_dir / "wf-err.json"
         target.write_text('{"ok": true}')
-        target.chmod(0o000)
 
         store = JSONFileStateStore(state_dir)
 
-        try:
-            with pytest.raises(StateError) as exc_info:
-                await store.load("wf-err")
-            assert exc_info.value.code == STATE_LOAD_FAILED
-        finally:
-            target.chmod(0o644)
+        # A patched read error instead of a mode-000 file, which root can still read.
+        with (
+            patch(
+                "beddel.adapters.state_store.open",
+                create=True,
+                side_effect=PermissionError("denied"),
+            ),
+            pytest.raises(StateError) as exc_info,
+        ):
+            await store.load("wf-err")
+        assert exc_info.value.code == STATE_LOAD_FAILED
 
     @pytest.mark.asyncio
     async def test_delete_error_raises_state_delete_failed(self, tmp_path: Path) -> None:
