@@ -104,7 +104,7 @@ The YAML version gets you retry with backoff, tracing, lifecycle hooks, and stre
 
 > Needs a `beddel` release newer than 0.1.11. Until it is published, use the GitHub clone path below.
 
-`beddel init --provider gemini --yes` needs three kits (`serve-fastapi-kit`, `ag-ui-kit`, `provider-gemini-kit`). It uses the first place that holds all three: the `BEDDEL_KIT_PATHS` environment variable, then the first `kits_paths` entry of a `.beddel.json` in the working directory or a parent, then the global config `~/.config/beddel/config.json`; otherwise it sparse-clones them from the `main` branch of [github.com/botanarede/beddel](https://github.com/botanarede/beddel) into `--kits-dir` (default `~/.config/beddel/kits`) and records that directory as `kits_paths` in the global config. It installs their Python dependencies into the active environment and creates a SQLite registry in `~/.config/beddel/`. `--provider` is required, and `--yes` only skips the confirmation prompt.
+`beddel init --provider gemini --yes` needs three kits (`serve-fastapi-kit`, `ag-ui-kit`, `provider-gemini-kit`). It uses the first place that holds all three: the `BEDDEL_KIT_PATHS` environment variable, then the first `kits_paths` entry of a `.beddel.json` in the working directory or a parent or, when no `.beddel.json` declares `kits_paths`, of the global config `~/.config/beddel/config.json`, then `--kits-dir` itself (default `~/.config/beddel/kits`); otherwise it sparse-clones them from the `main` branch of [github.com/botanarede/beddel](https://github.com/botanarede/beddel) into `--kits-dir`. When the kits end up in `--kits-dir`, init records it as `kits_paths` in the global config, unless a `.beddel.json` declares `kits_paths`. It installs their Python dependencies into the active environment and creates a SQLite registry in `~/.config/beddel/`. `--provider` is required, and `--yes` only skips the confirmation prompt.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -498,7 +498,7 @@ A workflow or step that declares `approval`, `pii` or `state_store` is refused w
 | PII tokenization | Works only when a Python caller wraps the provider with `PIIMiddleware`; CLI and YAML runs send text unchanged | Out of scope of the current release |
 | State store, `$memory`, `$knowledge`, event triggers | Library classes only; the runner registers no such namespace or trigger | Out of scope of the current release |
 | Kit and flow enable flag | `kit disable` and `flow disable` affect `launch` and `serve` only; `run` and `beddel.setup()` still load the kit | owner decision on the flag's meaning |
-| `kit install` folders | A kit copied to `./kits` or `~/.beddel/kits` is not found by `run` or `kit list` after an init; `beddel config set kits-path <dir>` puts a directory on the search list | a later story |
+| `kit install` folders | A kit copied to `./kits` or `~/.beddel/kits` is not found by `run` or `kit list` after an init; `beddel config set kits-path <dir>` replaces the configured `kits_paths` with that one directory | a later story |
 | Kit source | Kits come from the `main` branch of `botanarede/beddel`, unpinned, with no SDK compatibility field | shared-contract decision |
 | Local tools | Arguments are not schema-validated and output is not size-limited | technical-debt register |
 

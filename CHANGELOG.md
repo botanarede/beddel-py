@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `approval`, `pii` and `state_store` in a workflow or step are refused with BEDDEL-PARSE-002 (fail-closed) instead of being ignored, because this SDK version does not enforce them from YAML. Other unknown keys still parse, and the workflow schema is unchanged.
 - `beddel validate` and `beddel run` print one line per schema error with its code, field and message, below the unchanged first line.
 - `beddel init --force` only recreates the database; it no longer deletes the kits directory when the kits were found elsewhere.
-- `beddel init` labels `--kits-dir` as the download target, creates it only when it downloads into it, and records it as `kits_paths` only after that download.
+- `beddel init` labels `--kits-dir` as the download target. `beddel init` and the `beddel launch` setup create that directory only when they download into it, record it as `kits_paths` only when the kits end up there, and use a directory that already holds every kit without a download.
 - The test suite runs with a temporary `HOME` and `XDG_CONFIG_HOME` and without any `*_API_KEY` or `*_TOKEN` variable, so it no longer writes `~/.config/beddel/index.db`.
 - The README documents the one quality-gate command under Contributing, a recipe for reading `beddel run --json-output` and its exit code on a server or in a container, and the open limitations in one table.
 - The package Documentation URL points at the GitHub README.
