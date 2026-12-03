@@ -914,18 +914,20 @@ def connect(
     Use 'beddel connect remote' for remote dashboard (GitHub OAuth).
     """
     _ensure_kit_paths()
-    try:
-        from beddel_auth_github.provider import (
-            delete_credentials,
-            load_credentials,
-            save_credentials,
-        )
-    except ImportError:
-        click.echo(
-            "Missing dependency. Install missing kits: beddel init",
-            err=True,
-        )
-        raise SystemExit(1) from None
+    # Only the credential flags need auth-github-kit; `connect dev` runs without it.
+    if show_status or logout or server is not None or listen:
+        try:
+            from beddel_auth_github.provider import (
+                delete_credentials,
+                load_credentials,
+                save_credentials,
+            )
+        except ImportError:
+            click.echo(
+                "Missing dependency. Install missing kits: beddel init",
+                err=True,
+            )
+            raise SystemExit(1) from None
 
     if show_status:
         creds = load_credentials()
@@ -1630,7 +1632,8 @@ def _build_runtime_app(
         )
     except ImportError:
         click.echo(
-            "Missing dependencies. Install missing kits: beddel init",
+            "Missing dependencies. Install the kit packages: "
+            "beddel init --provider <gemini|litellm|adk> --yes",
             err=True,
         )
         raise SystemExit(1) from None
@@ -1646,7 +1649,8 @@ def _build_runtime_app(
         )
     except ImportError:
         click.echo(
-            "Missing dependency. Install missing kits: beddel init",
+            "Missing dependency. Install the kit packages: "
+            "beddel init --provider <gemini|litellm|adk> --yes",
             err=True,
         )
         raise SystemExit(1) from None
@@ -2285,7 +2289,8 @@ def serve(
         import uvicorn  # type: ignore[import-not-found, unused-ignore]
     except ImportError:
         click.echo(
-            "Missing dependencies. Install missing kits: beddel init",
+            "Missing dependencies. Install the kit packages: "
+            "beddel init --provider <gemini|litellm|adk> --yes",
             err=True,
         )
         raise SystemExit(1) from None

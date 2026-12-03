@@ -86,10 +86,14 @@ class TestStatusImportGuard:
 
 
 class TestConnectImportGuard:
-    """``beddel connect`` must exit 1 with helpful message when auth-github-kit is missing."""
+    """``beddel connect --status`` must exit 1 with a hint when auth-github-kit is missing.
+
+    Only the credential flags (``--status``, ``--logout``, ``--server``,
+    ``--listen``) need the kit; ``connect dev`` runs without it.
+    """
 
     def test_missing_auth_github_kit(self) -> None:
-        _rc, out = _run_guarded("beddel_auth_github", ["connect"])
+        _rc, out = _run_guarded("beddel_auth_github", ["connect", "--status"])
         assert "EXIT:1" in out, f"Expected exit 1, got: {out}"
         assert "Missing dependency" in out, f"Missing 'Missing dependency' in: {out}"
         assert "beddel init" in out, f"Missing install hint in: {out}"

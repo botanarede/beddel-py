@@ -19,6 +19,7 @@ _CORE_CLASSES = {
     "TestRelayLoopHttpLongPoll",
     "TestConnectHelpNewOptions",
     "TestConnectNoSubcommand",
+    "TestConnectDevWithoutAuthKit",
 }
 
 
@@ -951,6 +952,33 @@ class TestConnectDevSubcommand:
         # (load_credentials, initiate_device_flow, etc.)
         runner = CliRunner()
         result = runner.invoke(cli, ["connect", "dev"])
+        assert result.exit_code == 0
+
+
+class TestConnectDevWithoutAuthKit:
+    """'beddel connect dev' runs without auth-github-kit, which init does not install."""
+
+    def test_dev_runs_without_auth_github_kit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import sys
+        import unittest.mock
+
+        for name in ("beddel_auth_github", "beddel_auth_github.provider"):
+            monkeypatch.setitem(sys.modules, name, None)  # import raises ImportError
+        # A stand-in uvicorn, so the test needs no serve kit either.
+        monkeypatch.setitem(sys.modules, "uvicorn", unittest.mock.MagicMock())
+        monkeypatch.setattr(
+            "beddel.cli.commands._build_runtime_app",
+            lambda *_a, **_kw: (unittest.mock.MagicMock(), 0, []),
+        )
+
+        async def _mock_shutdown(**_kw: Any) -> None:
+            return
+
+        monkeypatch.setattr("beddel.cli.commands._wait_for_shutdown", _mock_shutdown)
+
+        result = CliRunner().invoke(cli, ["connect", "dev"])
+
+        assert "Missing dependency" not in result.output
         assert result.exit_code == 0
 
 
