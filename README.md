@@ -241,7 +241,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy src/
 ```
 
-`uv sync --locked` installs the package in editable mode with the locked dev tools (`pytest`, `ruff`, `mypy`).
+`uv sync --locked` installs the package in editable mode with the locked dev tools (`pytest`, `ruff`, `mypy`). The test run writes `~/.config/beddel/index.db`; if you run `beddel init` after it, see [Troubleshooting](#troubleshooting).
 
 ## Why Beddel
 
@@ -488,6 +488,7 @@ Find the text your command printed in the first column.
 | Exact text | Cause | Fix |
 |---|---|---|
 | `Error: Missing option '--provider'. Choose from: gemini, litellm, adk` (click may print the choices one per line) | `beddel init` has no default provider | `beddel init --provider gemini --yes` |
+| `NOT NULL constraint failed: kit_index.discovered_at` | `~/.config/beddel/index.db` was created by something other than init, for example a `uv run pytest -q` run before the first init | `beddel init --provider gemini --yes --force` (recreates the database) |
 | `Proceed? [Y/n]: Aborted!` | init asked for confirmation without a terminal | add `--yes` |
 | `Some kits failed. Run 'beddel init' again.` | a kit or one of its Python dependencies failed to install | fix the error printed above it, then re-run init |
 | `No module named pip` or `No Python package installer available` | neither uv nor pip can install the kit dependencies | install uv, or use a `python3 -m venv` environment |
