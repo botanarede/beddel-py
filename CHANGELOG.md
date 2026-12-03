@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Breaking
+- **`beddel init --provider` is required.** It no longer defaults to `gemini`; run `beddel init --provider <gemini|litellm|adk> --yes`.
+- **`approval`, `pii` and `state_store` in a workflow or step are refused with BEDDEL-PARSE-002** (fail-closed) instead of being ignored, because this SDK version does not enforce them from YAML. Other unknown keys still parse, and the workflow schema is unchanged.
+
 ### Added
 
 - `beddel/serve/` tier: `IAgentRuntimeAdapter` protocol, `VertexAgentEngineAdapter`, `AgentInfo`/`ChatChunk` models, FastAPI route injection, bundled sidebar HTML
@@ -26,7 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `approval`, `pii` and `state_store` in a workflow or step are refused with BEDDEL-PARSE-002 (fail-closed) instead of being ignored, because this SDK version does not enforce them from YAML. Other unknown keys still parse, and the workflow schema is unchanged.
 - `beddel validate` and `beddel run` print one line per schema error with its code, field and message, below the unchanged first line.
 - `beddel init --force` only recreates the database; it no longer deletes the kits directory when the kits were found elsewhere.
 - `beddel init` labels `--kits-dir` as the download target. `beddel init` and the `beddel launch` setup create that directory only when they download into it, record it as `kits_paths` only when the kits end up there, and use a directory that already holds every kit without a download.
