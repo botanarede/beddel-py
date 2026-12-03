@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `beddel/serve/` tier: `IAgentRuntimeAdapter` protocol, `VertexAgentEngineAdapter`, `AgentInfo`/`ChatChunk` models, FastAPI route injection, bundled sidebar HTML
+- `beddel run` records skip-on-error outcomes as `absorbed_errors` in executor results and `_absorbed_errors` or an `[absorbed errors]` block in CLI output; skip warnings carry only the step id and error code, with uncoded errors registered as `BEDDEL-EXEC-051`.
+- Interactive kit discovery: `beddel kit install` (no args) triggers interactive browse via sparse-checkout from GitHub registry
+- Kit discovery registry: HTTP-first resolution via pre-generated `registry.json`, git sparse-checkout fallback, CI generator action
+- `--json` flag wired for kit discovery output
+- YAML flows: `code-review-claude.yaml`, `run-claude-vertex.yaml`, `sum-two-numbers.yaml`
+- MCP servers declared in `mcp_servers` are composed by `beddel run` before the first step executes: each server a step names is validated, its client is built from the `protocol-mcp-kit` adapter registered for its transport, and the kit is imported from the one location that `--kit` and `kits_paths` name. A composition failure stops the run with the new error code `BEDDEL-EXEC-050` (`EXEC_COMPOSITION_FAILED`) and a stable `details["reason"]`; no value of `mcp_server`, `tool`, `endpoint` or `arguments` is echoed.
+- MCP clients are connected at first use and closed when the run ends (success, failure or cancellation), once each; a failing `disconnect` neither masks the original error nor stops the others. Each `disconnect` is bounded to 5 seconds, relying on cooperative cancellation (a `disconnect` that swallows the cancellation and keeps running is not interrupted): a client that does not answer in time is logged (server key and exception class name only) and abandoned, and the remaining clients are still closed.
+- MCP tool steps run on one timeout budget: the `timeout` of a step now covers schema discovery (`list_tools`) and the call together. Discovery that outlasts the budget fails with `BEDDEL-PRIM-303` before any call is made, the call receives only the time discovery left, and a cached discovery costs none of it.
+- `ToolPrimitive(schema_validator=...)` and `register_builtins(registry, mcp_schema_validator=...)`: the schema validator for `validate_schema` is supplied by the composition root from the same kit import as the client adapter.
+
+### Removed
+
+- `beddel/adapters/a2a_server.py` — migrated to `agent-a2a-kit` (Story K1.14)
+
+### Changed
+
+- `approval`, `pii` and `state_store` in a workflow or step are refused with BEDDEL-PARSE-002 (fail-closed) instead of being ignored, because this SDK version does not enforce them from YAML. Other unknown keys still parse, and the workflow schema is unchanged.
+- `beddel validate` and `beddel run` print one line per schema error with its code, field and message, below the unchanged first line.
+- `beddel init --force` only recreates the database; it no longer deletes the kits directory when the kits were found elsewhere.
+- `beddel init` labels `--kits-dir` as the download target, creates it only when it downloads into it, and records it as `kits_paths` only after that download.
+- The test suite runs with a temporary `HOME` and `XDG_CONFIG_HOME` and without any `*_API_KEY` or `*_TOKEN` variable, so it no longer writes `~/.config/beddel/index.db`.
+- The README documents the one quality-gate command under Contributing, a recipe for reading `beddel run --json-output` and its exit code on a server or in a container, and the open limitations in one table.
+- The package Documentation URL points at the GitHub README.
+- A2A client modernized to SDK v1 patterns (Story K1.15)
+- The supported Python floor is now 3.12: `requires-python = ">=3.12"`, ruff `target-version = "py312"`, mypy `python_version = "3.12"`, and the lock file resolves for 3.12 and newer.
+- CLI launch tests updated for async server pattern
+- **Behavior change for MCP tool steps, also for direct library use:** an MCP tool is admitted only by its exact qualified name `<mcp_server>:<tool>` in `allowed_tools` (no bare tool name, no wildcard, no case folding, no suffix rule). A workflow that declares `mcp_servers` must define `allowed_tools`, and an MCP step that reaches the tool primitive without an allowlist is now refused with `BEDDEL-PRIM-304` (`PRIM_TOOL_NOT_ALLOWED`) instead of running unrestricted. Local tool steps are unchanged.
+- The quality gate no longer deselects `tests/primitives/test_tool.py::TestMCPSchemaValidation`.
+
+### Fixed
+
+- `beddel init` works on an `index.db` whose `kit_index` table was created by `IndexStore`: it writes `discovered_at` and `updated_at` itself.
+- `beddel init` reports a `kit.yaml` that is not valid YAML by its path and exits 1 through "Some kits failed", without a traceback.
+- `beddel init` no longer overwrites the global `kits_paths` when the kits come from `BEDDEL_KIT_PATHS` or from a configured `kits_paths`.
+- `beddel kit install --json` prints only the JSON array on stdout; the progress line goes to stderr.
+- `beddel init` installs the Python dependencies of kits that are already present, and keeps a requirement specifier that contains a comma as one requirement.
+- `beddel connect dev` works without `auth-github-kit`.
+- `beddel connect dev` exits on SIGTERM and SIGINT.
+- The missing-dependency hint names the init command, `beddel init --provider <name> --yes`.
+- The bundled flows use `gemini-3.5-flash-lite` instead of a retired Gemini model.
+- `VertexAgentEngineAdapter`: migrate to new Client API object model (`agent.api_resource.name` instead of `agent.resource_name`). Fixes "Error loading agents" in sidebar (AttributeError on vertexai SDK ≥1.148)
+- `VertexAgentEngineAdapter.chat()`: session creation and streaming migrated from agent-level methods to client service methods (`client.agent_engines.create_session`, `client.agent_engines._stream_query`)
+- MCP error codes are preserved: a Beddel `MCPError` raised by a client keeps its code (`BEDDEL-MCP-600` to `BEDDEL-MCP-605`) when it leaves the tool primitive instead of being re-wrapped as `BEDDEL-PRIM-301`. The `call_tool` timeout keeps `BEDDEL-PRIM-303`.
+- `validate_schema` on an MCP tool step no longer imports the kit through a path computed from the package location (which did not exist in the monorepo layout); the validator comes from the composition root, and a missing validator is reported with its own message instead of as a missing `jsonschema`.
+
+### Security
+
+- MCP tool calls: a non-Beddel exception from a client or from tool discovery is wrapped with a fixed message carrying only the exception class name and the step id, and the original exception is neither chained as `__cause__` nor as `__context__`; no raw transport exception text is copied into the message or the details. Beddel errors raised by a kit (for example `BEDDEL-MCP-603`) pass through unchanged, so their messages remain the kit's responsibility.
+
 ## [0.1.11] - 2026-07-21
 
 ### Breaking
@@ -37,44 +91,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CVE-2026-25990 (Pillow via kimi-cli): mitigated by disabling ReadMediaFile in production agent config
 - litellm floor raised to >=1.93 (above CVE-2026-42208/42271 fixes)
 - langfuse pinned to v2 (<3) — adapter uses v2 API
-
-## [Unreleased]
-
-### Added
-
-- `beddel/serve/` tier: `IAgentRuntimeAdapter` protocol, `VertexAgentEngineAdapter`, `AgentInfo`/`ChatChunk` models, FastAPI route injection, bundled sidebar HTML
-- `beddel run` records skip-on-error outcomes as `absorbed_errors` in executor results and `_absorbed_errors` or an `[absorbed errors]` block in CLI output; skip warnings carry only the step id and error code, with uncoded errors registered as `BEDDEL-EXEC-051`.
-- Interactive kit discovery: `beddel kit install` (no args) triggers interactive browse via sparse-checkout from GitHub registry
-- Kit discovery registry: HTTP-first resolution via pre-generated `registry.json`, git sparse-checkout fallback, CI generator action
-- `--json` flag wired for kit discovery output
-- YAML flows: `code-review-claude.yaml`, `run-claude-vertex.yaml`, `sum-two-numbers.yaml`
-- MCP servers declared in `mcp_servers` are composed by `beddel run` before the first step executes: each server a step names is validated, its client is built from the `protocol-mcp-kit` adapter registered for its transport, and the kit is imported from the one location that `--kit` and `kits_paths` name. A composition failure stops the run with the new error code `BEDDEL-EXEC-050` (`EXEC_COMPOSITION_FAILED`) and a stable `details["reason"]`; no value of `mcp_server`, `tool`, `endpoint` or `arguments` is echoed.
-- MCP clients are connected at first use and closed when the run ends (success, failure or cancellation), once each; a failing `disconnect` neither masks the original error nor stops the others. Each `disconnect` is bounded to 5 seconds, relying on cooperative cancellation (a `disconnect` that swallows the cancellation and keeps running is not interrupted): a client that does not answer in time is logged (server key and exception class name only) and abandoned, and the remaining clients are still closed.
-- MCP tool steps run on one timeout budget: the `timeout` of a step now covers schema discovery (`list_tools`) and the call together. Discovery that outlasts the budget fails with `BEDDEL-PRIM-303` before any call is made, the call receives only the time discovery left, and a cached discovery costs none of it.
-- `ToolPrimitive(schema_validator=...)` and `register_builtins(registry, mcp_schema_validator=...)`: the schema validator for `validate_schema` is supplied by the composition root from the same kit import as the client adapter.
-
-### Removed
-
-- `beddel/adapters/a2a_server.py` — migrated to `agent-a2a-kit` (Story K1.14)
-
-### Changed
-
-- A2A client modernized to SDK v1 patterns (Story K1.15)
-- The supported Python floor is now 3.12: `requires-python = ">=3.12"`, ruff `target-version = "py312"`, mypy `python_version = "3.12"`, and the lock file resolves for 3.12 and newer.
-- CLI launch tests updated for async server pattern
-- **Behavior change for MCP tool steps, also for direct library use:** an MCP tool is admitted only by its exact qualified name `<mcp_server>:<tool>` in `allowed_tools` (no bare tool name, no wildcard, no case folding, no suffix rule). A workflow that declares `mcp_servers` must define `allowed_tools`, and an MCP step that reaches the tool primitive without an allowlist is now refused with `BEDDEL-PRIM-304` (`PRIM_TOOL_NOT_ALLOWED`) instead of running unrestricted. Local tool steps are unchanged.
-- The quality gate no longer deselects `tests/primitives/test_tool.py::TestMCPSchemaValidation`.
-
-### Fixed
-
-- `VertexAgentEngineAdapter`: migrate to new Client API object model (`agent.api_resource.name` instead of `agent.resource_name`). Fixes "Error loading agents" in sidebar (AttributeError on vertexai SDK ≥1.148)
-- `VertexAgentEngineAdapter.chat()`: session creation and streaming migrated from agent-level methods to client service methods (`client.agent_engines.create_session`, `client.agent_engines._stream_query`)
-- MCP error codes are preserved: a Beddel `MCPError` raised by a client keeps its code (`BEDDEL-MCP-600` to `BEDDEL-MCP-605`) when it leaves the tool primitive instead of being re-wrapped as `BEDDEL-PRIM-301`. The `call_tool` timeout keeps `BEDDEL-PRIM-303`.
-- `validate_schema` on an MCP tool step no longer imports the kit through a path computed from the package location (which did not exist in the monorepo layout); the validator comes from the composition root, and a missing validator is reported with its own message instead of as a missing `jsonschema`.
-
-### Security
-
-- MCP tool calls: a non-Beddel exception from a client or from tool discovery is wrapped with a fixed message carrying only the exception class name and the step id, and the original exception is neither chained as `__cause__` nor as `__context__`; no raw transport exception text is copied into the message or the details. Beddel errors raised by a kit (for example `BEDDEL-MCP-603`) pass through unchanged, so their messages remain the kit's responsibility.
 
 ## [0.1.9] - 2026-05-07
 
