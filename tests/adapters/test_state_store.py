@@ -199,7 +199,7 @@ class TestJSONFileStateStore:
 
         store = JSONFileStateStore(state_dir)
 
-        # A patched error instead of chmod(0o000), which root ignores.
+        # A patched read error instead of a mode-000 file, which root can still read.
         with (
             patch(
                 "beddel.adapters.state_store.open",
