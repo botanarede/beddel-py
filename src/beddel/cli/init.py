@@ -16,6 +16,7 @@ import sys
 import tempfile
 import urllib.request
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import click
@@ -367,8 +368,12 @@ def install_manifest_deps(kit_path: Path) -> bool:
 
     import yaml
 
-    with open(kit_yaml_path) as f:
-        manifest_data = yaml.safe_load(f) or {}
+    try:
+        with open(kit_yaml_path) as f:
+            manifest_data = yaml.safe_load(f) or {}
+    except yaml.YAMLError:
+        click.echo(f"  ✗ Failed: invalid YAML in {kit_yaml_path}", err=True)
+        return False
     py_target = manifest_data.get("targets", {}).get("python", {})
     pip_deps: list[str] = py_target.get("dependencies", [])
     return install_requirements(pip_deps, quiet=True)
@@ -400,12 +405,16 @@ def register_kit_in_db(
     """Register an installed kit in the SQLite database."""
     import sqlite3
 
+    # The table may have been created by IndexStore, whose timestamp columns
+    # have no default, so the insert writes them itself.
+    now = datetime.now(tz=UTC).isoformat()
     conn = sqlite3.connect(str(db_path))
     conn.execute(
         """INSERT OR REPLACE INTO kit_index
-           (name, version, path)
-           VALUES (?, ?, ?)""",
-        (kit_name, version, str(kit_path)),
+           (name, version, path, discovered_at, updated_at)
+           VALUES (?, ?, ?,
+                   COALESCE((SELECT discovered_at FROM kit_index WHERE name = ?), ?), ?)""",
+        (kit_name, version, str(kit_path), kit_name, now, now),
     )
     conn.commit()
     conn.close()
@@ -495,7 +504,7 @@ def save_pref(db_path: Path, key: str, value: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> None:
+def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> bool:
     """Provision the database, install kits and save preferences.
 
     This is the non-interactive core shared by ``beddel init`` and by the
@@ -506,6 +515,10 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> None:
         provider: One of :data:`PROVIDER_CHOICES`.
         kits_dir: Directory the kits are installed into.
         force: Recreate the database instead of reusing it.
+
+    Returns:
+        True if the kits were downloaded into ``kits_dir``; False if every
+        required kit was already found elsewhere.
 
     Raises:
         SystemExit: If one or more kits could not be installed.
@@ -553,16 +566,10 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> None:
         click.echo("\n⚠ Some kits failed. Run 'beddel init' again.", err=True)
         raise SystemExit(1)
 
-    # Remove a stale fallback kits directory when the kits came from elsewhere
-    if force and skip_download and kits_dir.is_dir():
-        import shutil as _shutil
-
-        _shutil.rmtree(kits_dir, ignore_errors=True)
-        click.echo(f"  ⟳ Removed stale local kits: {kits_dir}")
-
     click.echo("\nStep 3/3: Saving preferences...")
     save_pref(db_path, "llm_provider", provider)
     save_pref(db_path, "initialized", "true")
+    return not skip_download
 
 
 def _persist_kits_dir(kits_dir: Path) -> None:
@@ -653,8 +660,8 @@ def prompt_bootstrap() -> bool:
 
     click.echo()
     kits_dir.mkdir(parents=True, exist_ok=True)
-    _persist_kits_dir(kits_dir)
-    initialize(provider, kits_dir)
+    if initialize(provider, kits_dir):
+        _persist_kits_dir(kits_dir)
     return True
 
 
@@ -700,7 +707,7 @@ def register_init_command(cli: click.Group) -> None:
         click.echo()
         click.echo("  ℹ Requires: git (for kit source download)")
         click.echo(f"  Provider: {provider}")
-        click.echo(f"  Kits: {kits_dir}")
+        click.echo(f"  Kits (download target): {kits_dir}")
         click.echo("  Required:")
         for kit_info in all_kits:
             click.echo(f"    • {kit_info['name']}")
@@ -711,9 +718,8 @@ def register_init_command(cli: click.Group) -> None:
             raise SystemExit(0)
 
         click.echo()
-        kits_dir.mkdir(parents=True, exist_ok=True)
-        _persist_kits_dir(kits_dir)
-        initialize(provider, kits_dir, force=force)
+        if initialize(provider, kits_dir, force=force):
+            _persist_kits_dir(kits_dir)
 
         click.echo()
         click.echo("=" * 40)
