@@ -1222,10 +1222,14 @@ async def _wait_for_shutdown(*, uvicorn_server: Any | None = None) -> None:
     import signal
 
     stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
 
     def _handle_signal(*_: object) -> None:
         click.echo("\nShutting down...")
-        stop_event.set()
+        # A plain set() from a signal handler does not wake a loop blocked in
+        # its selector; call_soon_threadsafe does.
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(stop_event.set)
         if uvicorn_server is not None:
             uvicorn_server.should_exit = True
 
