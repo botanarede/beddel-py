@@ -500,6 +500,8 @@ def validate(workflow_path: Path) -> None:
         workflow = WorkflowParser.parse(yaml_str)
     except ParseError as exc:
         click.echo(f"INVALID: {exc.message}", err=True)
+        for err in exc.details.get("errors", []):
+            click.echo(f"  [{exc.code}] {err['field']}: {err['message']}", err=True)
         raise SystemExit(1) from None
 
     primitives = [s.primitive for s in workflow.steps]
@@ -575,6 +577,8 @@ def run(
         workflow = WorkflowParser.parse(yaml_str)
     except BeddelError as exc:
         click.echo(f"Error: {exc.message}", err=True)
+        for err in exc.details.get("errors", []):
+            click.echo(f"  [{exc.code}] {err['field']}: {err['message']}", err=True)
         raise SystemExit(1) from None
 
     # Pre-flight kit dependency check
@@ -2769,7 +2773,7 @@ def _interactive_kit_discovery(*, as_json: bool = False) -> None:
     import asyncio
     import json
 
-    click.echo("Fetching available kits from official repository…")
+    click.echo("Fetching available kits from official repository…", err=True)
     manifests = _discover_remote_kits()
 
     if not manifests:

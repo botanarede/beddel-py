@@ -12,8 +12,4 @@ Email security concerns to the maintainers via GitHub Issues with the `security`
 
 ## Dependency Security
 
-### litellm pin (`<1.82.7`)
-
-Beddel depends on litellm (optional, via `beddel[adapters]`). Versions 1.82.7 and 1.82.8 were compromised in a supply chain attack ([BerriAI/litellm#24512](https://github.com/BerriAI/litellm/issues/24512)). The malicious versions have been removed from PyPI.
-
-Beddel pins `litellm>=1.40,<1.82.7` to exclude both affected versions. This constraint will be relaxed once a verified clean release is available upstream.
+The core package depends only on `pydantic`, `pyyaml` and `click`. litellm is installed by `provider-litellm-kit`, whose manifest declares `litellm>=1.93,<2`, a floor above the releases 1.82.7 and 1.82.8 that were compromised in a supply chain attack ([BerriAI/litellm#24512](https://github.com/BerriAI/litellm/issues/24512)). Kits are fetched from the `main` branch of [botanarede/beddel](https://github.com/botanarede/beddel) without a pinned version, so review a kit before installing it.

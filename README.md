@@ -104,7 +104,7 @@ The YAML version gets you retry with backoff, tracing, lifecycle hooks, and stre
 
 > Needs a `beddel` release newer than 0.1.11. Until it is published, use the GitHub clone path below.
 
-`beddel init --provider gemini --yes` sparse-clones three kits (`serve-fastapi-kit`, `ag-ui-kit`, `provider-gemini-kit`) from the `main` branch of [github.com/botanarede/beddel](https://github.com/botanarede/beddel) into `~/.config/beddel/kits`, installs their Python dependencies into the active environment, and creates a SQLite registry in `~/.config/beddel/`. `--provider` is required, and `--yes` only skips the confirmation prompt.
+`beddel init --provider gemini --yes` needs three kits (`serve-fastapi-kit`, `ag-ui-kit`, `provider-gemini-kit`). It uses the first place that holds all three: the `BEDDEL_KIT_PATHS` environment variable, then the first `kits_paths` entry of a `.beddel.json` in the working directory or a parent or, when no `.beddel.json` declares `kits_paths`, of the global config `~/.config/beddel/config.json`, then `--kits-dir` itself (default `~/.config/beddel/kits`); otherwise it sparse-clones them from the `main` branch of [github.com/botanarede/beddel](https://github.com/botanarede/beddel) into `--kits-dir`. When the kits end up in `--kits-dir`, init records it as `kits_paths` in the global config, unless a `.beddel.json` declares `kits_paths`. It installs their Python dependencies into the active environment and creates a SQLite registry in `~/.config/beddel/`. `--provider` is required, and `--yes` only skips the confirmation prompt.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -196,6 +196,19 @@ uv run beddel run workflow.yaml -i topic=astronomy
 
 `provider-gemini-kit` reads `GOOGLE_API_KEY` first. `GEMINI_API_KEY` is accepted when `GOOGLE_API_KEY` is unset. With neither set, the kit falls back to Vertex AI Application Default Credentials. The `model` is the raw Gemini model id, with no `gemini/` prefix.
 
+## Run on a server or in a container
+
+On a VPS, a container or a disposable VM, install Beddel with either quickstart, run `beddel init` once, and read each run's result as JSON:
+
+```bash
+beddel init --provider gemini --yes
+export GOOGLE_API_KEY="your-key-here"   # only for workflows with an llm step
+beddel run hello-nollm.yaml -i who=Ana --json-output > result.json 2> run.log
+echo "exit=$?"
+```
+
+With `--json-output`, stdout holds only one JSON object: one key per step id, plus `_absorbed_errors` when a step's `skip` strategy absorbed a failure. Warnings and errors go to stderr. Exit code 0 means the workflow finished. On a failure the exit code is non-zero (1 for an invalid workflow, an invalid input or a failed step; 2 for a command-line usage error), stdout is empty, and stderr holds the error message, for example `Execution error [BEDDEL-EXEC-002]: ...`. The output is the same without a terminal, and after `beddel init --yes` no command asks a question. `beddel kit install --json` prints the kit list on stdout the same way.
+
 ## Python usage
 
 Save this as `snippet.py` next to the `workflow.yaml` of the LLM example and run `uv run python snippet.py`:
@@ -231,17 +244,14 @@ asyncio.run(main())
 
 Call `beddel.setup()` before importing a kit module such as `beddel_provider_gemini`. The CLI commands do this for you.
 
-## Contributor setup
+## Contributing
 
 ```bash
 git clone https://github.com/botanarede/beddel-py.git && cd beddel-py
-uv sync --locked
-uv run pytest -q
-uv run ruff check . && uv run ruff format --check .
-uv run mypy src/
+uv sync --locked && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 ```
 
-`uv sync --locked` installs the package in editable mode with the locked dev tools (`pytest`, `ruff`, `mypy`). The test run writes `~/.config/beddel/index.db`; if you run `beddel init` after it, see [Troubleshooting](#troubleshooting).
+The second line is the whole quality gate: it installs the package in editable mode with the locked dev tools (`pytest`, `ruff`, `mypy`), then runs lint, format check, type check and tests, and exits 0 only when all pass. Contributions welcome. Open an issue to discuss before submitting a PR.
 
 ## Why Beddel
 
@@ -251,7 +261,7 @@ uv run mypy src/
 - Adaptive execution: branching, retry, reflection loops, parallel, circuit breaker, goal-oriented, durable (SQLite exactly-once)
 - Solution Kit ecosystem — slim core (3 pip deps), isolated kits for adapters, tools, and integrations
 - OpenTelemetry + Langfuse tracing with per-step token tracking
-- Enterprise safety: HOTL approval gates, PII tokenization, state persistence, episodic memory
+- Enterprise safety: state persistence, episodic memory
 - Multi-agent coordination, event-driven execution, skill composition
 - MCP client (stdio + SSE) for tool discovery and invocation
 - Hexagonal architecture — swap adapters without touching domain logic
@@ -347,38 +357,39 @@ executor = WorkflowExecutor(registry, deps=deps)
 
 **Langfuse** — Drop-in adapter for [Langfuse](https://langfuse.com/) with token usage, latency, and cost attribution.
 
-**Lifecycle Hooks** — 10 event callbacks for custom logging, metrics, or side effects. Hook failures are silently caught — a misbehaving hook never breaks workflow execution.
+**Lifecycle Hooks** — 10 event callbacks for custom logging, metrics, or side effects. A hook failure is logged as a warning and ignored, so a misbehaving hook never breaks workflow execution.
 
 ## Serve Workflows as HTTP/SSE
 
 ```bash
-beddel kit install serve-fastapi-kit
 beddel serve -w workflow.yaml --port 8000
 ```
 
 Or programmatically:
 
 ```python
-from fastapi import FastAPI
-from beddel_serve_fastapi.handler import create_beddel_handler
+from pathlib import Path
 
+import beddel
+
+beddel.setup()
+
+from beddel.domain.parser import WorkflowParser
+from beddel_serve_fastapi.handler import create_beddel_handler
+from fastapi import FastAPI
+
+workflow = WorkflowParser.parse(Path("workflow.yaml").read_text())
 app = FastAPI()
 app.include_router(create_beddel_handler(workflow))
 ```
 
 Endpoints: `POST /workflows/{id}` (SSE response), `GET /health`.
 
-## Enterprise Features
+## Execution controls
 
-- **HOTL Approval Gates** — Risk-based auto-approve for low-risk, async approval for high-risk, timeout escalation
-- **PII Tokenization** — Regex-based tokenize/detokenize pipeline, extensible patterns per deployment
-- **State Persistence** — Pluggable stores (in-memory, JSON file), checkpoint/resume support
-- **Episodic Memory** — Composite dual-backend routing (short-term + long-term), `$memory.*` namespace
-- **Knowledge Architecture** — `IKnowledgeProvider` port with YAML adapter, `$knowledge.*` namespace, backend-agnostic
 - **Budget Enforcement** — Per-workflow cost limits with automatic model tier degradation
 - **Model Tier Selection** — Declare intent (`fast`, `balanced`, `powerful`) instead of hardcoding model names
 - **Multi-Agent Coordination** — Supervisor, handoff, and parallel strategies
-- **Event-Driven Execution** — Webhooks, cron schedules, SSE stream triggers
 - **Skill Composition** — Kit-based skill resolution with version constraints and governance
 
 ## CLI
@@ -437,7 +448,7 @@ Hexagonal Architecture (Ports & Adapters) with a Solution Kit ecosystem. The dom
 │  Decisions · Coordination · Events · Skills  │
 ├─────────────────────────────────────────────┤
 │           Enterprise Safety                  │
-│  HOTL · PII · State · Memory · Knowledge     │
+│  State · Memory · Knowledge                  │
 ├─────────────────────────────────────────────┤
 │            Solution Kits (kits/)             │
 │  provider-litellm · agent-openclaw/claude/   │
@@ -459,7 +470,7 @@ Hexagonal Architecture (Ports & Adapters) with a Solution Kit ecosystem. The dom
 └─────────────────────────────────────────────┘
 ```
 
-## What's New in 0.1.10
+## Recent changes
 
 **Agent Engine Sidebar** — Chat with deployed Vertex AI agents directly from `beddel launch`. Collapsible sidebar panel with ADC authentication and streaming responses. Requires a deployed agent on Vertex AI Agent Engine.
 
@@ -473,13 +484,23 @@ Hexagonal Architecture (Ports & Adapters) with a Solution Kit ecosystem. The dom
 
 **Pre-flight Kit Check** — `beddel launch` now warns when a flow requires kits that aren't installed. The `/workflows` API returns `deps_satisfied` and `missing_kits` for each flow.
 
-**Flow Organization** — Bundled flows (shipped with pip) are limited to those working out-of-box after `beddel init`. Advanced flows (requiring `agent-claude-kit`) moved to `examples/`.
-
-**Claude Vertex ADC** — Run Claude models on Vertex AI without API keys (ADC only). New example flow at `examples/claude/code-review.yaml`.
-
 **Deploy Agent Engine Kit** — Deploy workflows to Vertex AI Agent Engine with `beddel deploy`.
 
 **Bridge ADK v2** — Updated ADK bridge kit to google-adk 2.x API.
+
+## Known limitations
+
+A workflow or step that declares `approval`, `pii` or `state_store` is refused with `BEDDEL-PARSE-002`, because this SDK version does not enforce those blocks from YAML.
+
+| Limitation | Effect for a user | Tracked by |
+|---|---|---|
+| Approval (HOTL) | The approval gate and its adapters are Python classes a caller wires; no primitive calls the gate | Out of scope of the current release |
+| PII tokenization | Works only when a Python caller wraps the provider with `PIIMiddleware`; CLI and YAML runs send text unchanged | Out of scope of the current release |
+| State store, `$memory`, `$knowledge`, event triggers | Library classes only; the runner registers no such namespace or trigger | Out of scope of the current release |
+| Kit and flow enable flag | `kit disable` and `flow disable` affect `launch` and `serve` only; `run` and `beddel.setup()` still load the kit | owner decision on the flag's meaning |
+| `kit install` folders | A kit copied to `./kits` or `~/.beddel/kits` is not found by `run` or `kit list` after an init; `beddel config set kits-path <dir>` replaces the configured `kits_paths` with that one directory | a later story |
+| Kit source | Kits come from the `main` branch of `botanarede/beddel`, unpinned, with no SDK compatibility field | shared-contract decision |
+| Local tools | Arguments are not schema-validated and output is not size-limited | technical-debt register |
 
 ## Troubleshooting
 
@@ -488,7 +509,6 @@ Find the text your command printed in the first column.
 | Exact text | Cause | Fix |
 |---|---|---|
 | `Error: Missing option '--provider'. Choose from: gemini, litellm, adk` (click may print the choices one per line) | `beddel init` has no default provider | `beddel init --provider gemini --yes` |
-| `NOT NULL constraint failed: kit_index.discovered_at` | `~/.config/beddel/index.db` was created by something other than init, for example a `uv run pytest -q` run before the first init | `beddel init --provider gemini --yes --force` (recreates the database) |
 | `Proceed? [Y/n]: Aborted!` | init asked for confirmation without a terminal | add `--yes` |
 | `Some kits failed. Run 'beddel init' again.` | a kit or one of its Python dependencies failed to install | fix the error printed above it, then re-run init |
 | `No module named pip` or `No Python package installer available` | neither uv nor pip can install the kit dependencies | install uv, or use a `python3 -m venv` environment |
@@ -505,13 +525,9 @@ Find the text your command printed in the first column.
 
 ## Links
 
-- [Documentation](https://beddel.com.br/docs)
+- [Documentation](https://github.com/botanarede/beddel-py#readme)
 - [Repository](https://github.com/botanarede/beddel-py)
 - [Bug Tracker](https://github.com/botanarede/beddel-py/issues)
-
-## Contributing
-
-Contributions welcome. Open an issue to discuss before submitting a PR.
 
 ## License
 

@@ -708,6 +708,11 @@ class Step(BaseModel):
     tags: list[str] = Field(default_factory=list)
     output_key: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_policy_keys(cls, data: Any) -> Any:
+        return _reject_unsupported_policy_keys(data)
+
 
 class DefaultDependencies:
     """Concrete dependency container for workflow execution.
@@ -1229,7 +1234,22 @@ _MCP_NAME_MAX_LENGTH = 32
 _MCP_ENDPOINT_MAX_LENGTH = 2048
 _MCP_ENDPOINT_SCHEMES = frozenset({"http", "https"})
 _MCP_ENTRY_FIELDS = frozenset({"transport", "endpoint", "authorization"})
+# Policy blocks the YAML path does not enforce.  They are refused instead of
+# being ignored, so a workflow never runs without a policy it declares.
+_UNSUPPORTED_POLICY_KEYS = ("approval", "pii", "state_store")
 _MCP_SERVER_KEY_RE = re.compile(_MCP_SERVER_KEY_PATTERN)
+
+
+def _reject_unsupported_policy_keys(data: Any) -> Any:
+    # The message names a key from the fixed list above, never user text.
+    if isinstance(data, Mapping):
+        for key in _UNSUPPORTED_POLICY_KEYS:
+            if key in data:
+                raise ValueError(
+                    f"{key}: not supported in workflow YAML by this SDK version; remove the key"
+                )
+    return data
+
 
 _MCPServerKey = Annotated[str, StringConstraints(pattern=_MCP_SERVER_KEY_PATTERN)]
 _MCPName = Annotated[
@@ -1385,6 +1405,11 @@ class Workflow(BaseModel):
         ):
             raise ValueError("server keys must be snake_case")
         return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_policy_keys(cls, data: Any) -> Any:
+        return _reject_unsupported_policy_keys(data)
 
 
 # ---------------------------------------------------------------------------

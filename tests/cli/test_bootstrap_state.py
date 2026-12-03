@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from beddel.cli.commands import cli
 from beddel.cli.init import (
@@ -399,3 +399,162 @@ def test_every_example_workflow_ships_in_the_package() -> None:
         path = get_bundled_workflow_path(name)
         assert path.exists(), f"example '{name}' is advertised but missing"
         assert path.suffix == ".yaml"
+
+
+# ---------------------------------------------------------------------------
+# beddel init — safe and truthful about where the kits live
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def init_config(
+    isolated_init: list[list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Path:
+    """Keep the global config inside tmp_path and ignore any project config."""
+    from beddel.cli import config as config_mod
+
+    cfg_path = tmp_path / "config.json"
+    monkeypatch.setattr(config_mod, "GLOBAL_CONFIG_PATH", cfg_path)
+    monkeypatch.setattr(config_mod, "find_project_config", lambda *_a, **_k: None)
+    return cfg_path
+
+
+def _invoke_init(*extra: str) -> Result:
+    result = CliRunner().invoke(cli, ["init", "--provider", "gemini", "--yes", *extra])
+    assert result.exit_code == 0, result.output
+    return result
+
+
+async def test_register_kit_in_db_on_index_created_by_index_store(tmp_path: Path) -> None:
+    """The IndexStore table has no default timestamps, so init must write them."""
+    import sqlite3
+
+    from beddel.adapters.index_store import IndexStore
+    from beddel.cli.init import register_kit_in_db
+
+    db_path = tmp_path / "index.db"
+    await IndexStore(db_path).list_kits()
+
+    register_kit_in_db(db_path, "core-kit", tmp_path / "core-kit")
+
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute("SELECT name, discovered_at, updated_at FROM kit_index").fetchall()
+    assert [row[0] for row in rows] == ["core-kit"]
+    assert all(row[1] and row[2] for row in rows)
+
+
+def test_init_force_keeps_the_kits_dir_when_kits_come_from_elsewhere(
+    init_config: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--force recreates the database only; it never deletes a kits directory."""
+    env_dir = tmp_path / "env-kits"
+    _install_fake_kits(env_dir, _ALL_GEMINI_KITS)
+    monkeypatch.setenv("BEDDEL_KIT_PATHS", str(env_dir))
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "SENTINEL").touch()
+
+    result = _invoke_init("--force", "--kits-dir", str(mine))
+
+    assert (mine / "SENTINEL").exists()
+    assert "Removed stale local kits" not in result.output
+
+
+def test_init_header_names_the_download_target_and_creates_nothing(
+    init_config: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The header line is the download target; it is not created when unused."""
+    env_dir = tmp_path / "env-kits"
+    _install_fake_kits(env_dir, _ALL_GEMINI_KITS)
+    monkeypatch.setenv("BEDDEL_KIT_PATHS", str(env_dir))
+    target = tmp_path / "target"
+
+    result = _invoke_init("--kits-dir", str(target))
+
+    assert f"Kits (download target): {target}" in result.output
+    assert not target.exists()
+
+
+def test_install_manifest_deps_reports_an_invalid_kit_yaml(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A broken manifest is a failed kit with its path named, not a traceback."""
+    from beddel.cli.init import install_manifest_deps
+
+    kit = tmp_path / "ag-ui-kit"
+    kit.mkdir()
+    (kit / "kit.yaml").write_text("name: [unclosed\n")
+
+    assert install_manifest_deps(kit) is False
+    assert str(kit / "kit.yaml") in capsys.readouterr().err
+
+
+def test_init_with_env_kit_paths_leaves_global_kits_paths_unchanged(
+    init_config: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Kits found via BEDDEL_KIT_PATHS are not recorded as --kits-dir."""
+    init_config.write_text(json.dumps({"kits_paths": [str(tmp_path / "pre")]}) + "\n")
+    env_dir = tmp_path / "env-kits"
+    _install_fake_kits(env_dir, _ALL_GEMINI_KITS)
+    monkeypatch.setenv("BEDDEL_KIT_PATHS", str(env_dir))
+
+    _invoke_init("--kits-dir", str(tmp_path / "other"))
+
+    assert json.loads(init_config.read_text())["kits_paths"] == [str(tmp_path / "pre")]
+
+
+def test_init_with_global_kits_paths_keeps_it_and_downloads_nothing(
+    init_config: Path, tmp_path: Path
+) -> None:
+    """A global kits_paths that holds every kit is used, not overwritten."""
+    configured = tmp_path / "configured"
+    _install_fake_kits(configured, _ALL_GEMINI_KITS)
+    init_config.write_text(json.dumps({"kits_paths": [str(configured)]}) + "\n")
+    default_dir = tmp_path / "default"
+
+    result = _invoke_init("--kits-dir", str(default_dir))
+
+    assert json.loads(init_config.read_text())["kits_paths"] == [str(configured)]
+    assert f"already present in {configured}" in result.output
+    assert not default_dir.exists()
+
+
+def test_init_uses_a_kits_dir_that_already_holds_every_kit(
+    init_config: Path, tmp_path: Path
+) -> None:
+    """A populated --kits-dir is used as is and recorded, never downloaded over."""
+    mine = tmp_path / "mine"
+    _install_fake_kits(mine, _ALL_GEMINI_KITS)
+    for name in _ALL_GEMINI_KITS:
+        (mine / name / "SENTINEL").touch()
+
+    result = _invoke_init("--kits-dir", str(mine))
+
+    assert f"already present in {mine}" in result.output
+    assert all((mine / name / "SENTINEL").exists() for name in _ALL_GEMINI_KITS)
+    assert json.loads(init_config.read_text())["kits_paths"] == [str(mine)]
+
+
+def test_register_kit_in_db_keeps_discovered_at_on_reregistration(tmp_path: Path) -> None:
+    """A re-registration moves updated_at but keeps the first discovered_at."""
+    import sqlite3
+
+    from beddel.cli import init as init_mod
+
+    db_path = tmp_path / "index.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "CREATE TABLE kit_index (name TEXT PRIMARY KEY, version TEXT NOT NULL, "
+            "path TEXT NOT NULL, discovered_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO kit_index VALUES ('core-kit', '0.1.0', '/old', 'first', 'first')"
+        )
+
+    init_mod.register_kit_in_db(db_path, "core-kit", tmp_path / "core-kit")
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT discovered_at, updated_at, path FROM kit_index").fetchone()
+    assert row[0] == "first"
+    assert row[1] != "first"
+    assert row[2] == str(tmp_path / "core-kit")
