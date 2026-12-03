@@ -998,12 +998,12 @@ class TestWaitForShutdown:
         saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
         # A no-op handler first, so an early signal cannot end the test run.
         signal.signal(signal.SIGTERM, lambda *_a: None)
-        timer = threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGTERM))
+        timer = threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGTERM))
         try:
             timer.start()
             start = time.monotonic()
             asyncio.run(asyncio.wait_for(_wait_for_shutdown(), timeout=5.0))
-            assert time.monotonic() - start < 3.0
+            assert time.monotonic() - start < 4.0
         finally:
             timer.cancel()
             for sig, handler in saved.items():

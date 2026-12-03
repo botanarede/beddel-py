@@ -494,7 +494,7 @@ Find the text your command printed in the first column.
 | `No module named pip` or `No Python package installer available` | neither uv nor pip can install the kit dependencies | install uv, or use a `python3 -m venv` environment |
 | `Missing dependencies. Install the kit packages: beddel init --provider <name> --yes` (launch, serve) | the kit Python packages are not importable | `beddel init --provider gemini --yes` |
 | `Missing dependency. Install missing kits: beddel init` (`connect --status`, `status`) | `auth-github-kit` is not installed by init | not needed for local use; `beddel connect dev` works without it |
-| `BEDDEL-PRIM-003: Missing 'llm_provider' in execution context deps` | an `llm` step ran with no Gemini credential | `export GOOGLE_API_KEY=...` |
+| `BEDDEL-PRIM-003: Missing 'llm_provider' in execution context deps` | the runtime has no LLM provider, usually because no API key is set | `export GOOGLE_API_KEY=...` |
 | `DefaultCredentialsError: Your default credentials were not found` (Python usage) | `GeminiLLMProvider()` found no API key and no Vertex AI credentials | `export GOOGLE_API_KEY=...` |
 | `Gemini authentication failure for model` | the API key was rejected, or no key was set and Vertex AI credentials were used | `export GOOGLE_API_KEY=...` with a valid key |
 | `Gemini model '<id>' not available` | a retired model id, or a `gemini/` prefix | `model: gemini-3.5-flash-lite` |
