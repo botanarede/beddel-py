@@ -2773,7 +2773,7 @@ def _interactive_kit_discovery(*, as_json: bool = False) -> None:
     import asyncio
     import json
 
-    click.echo("Fetching available kits from official repository…")
+    click.echo("Fetching available kits from official repository…", err=True)
     manifests = _discover_remote_kits()
 
     if not manifests:

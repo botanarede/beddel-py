@@ -166,10 +166,9 @@ class TestInteractiveKitDiscovery:
             mock_path_cls.return_value.expanduser.return_value.exists.return_value = False
             result = runner.invoke(cli, ["kit", "install", "--json"])
 
-        # Extract JSON from output (skip non-JSON prefix line)
-        output = result.output
-        json_start = output.index("[")
-        data = json.loads(output[json_start:])
+        # stdout holds only the JSON array; the progress line goes to stderr.
+        data = json.loads(result.stdout)
+        assert "Fetching available kits" in result.stderr
         assert isinstance(data, list)
         assert len(data) == 2
         names = {item["name"] for item in data}
@@ -198,9 +197,8 @@ class TestInteractiveKitDiscovery:
             mock_path_cls.return_value.expanduser.return_value.exists.return_value = True
             result = runner.invoke(cli, ["kit", "install", "--json"])
 
-        output = result.output
-        json_start = output.index("[")
-        data = json.loads(output[json_start:])
+        data = json.loads(result.stdout)
+        assert "Fetching available kits" in result.stderr
         by_name = {item["name"]: item for item in data}
         assert by_name["my-test-kit"]["installed"] is True
         assert by_name["agent-demo-kit"]["installed"] is False
