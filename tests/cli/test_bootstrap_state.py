@@ -517,3 +517,44 @@ def test_init_with_global_kits_paths_keeps_it_and_downloads_nothing(
     assert json.loads(init_config.read_text())["kits_paths"] == [str(configured)]
     assert f"already present in {configured}" in result.output
     assert not default_dir.exists()
+
+
+def test_init_uses_a_kits_dir_that_already_holds_every_kit(
+    init_config: Path, tmp_path: Path
+) -> None:
+    """A populated --kits-dir is used as is and recorded, never downloaded over."""
+    mine = tmp_path / "mine"
+    _install_fake_kits(mine, _ALL_GEMINI_KITS)
+    for name in _ALL_GEMINI_KITS:
+        (mine / name / "SENTINEL").touch()
+
+    result = _invoke_init("--kits-dir", str(mine))
+
+    assert f"already present in {mine}" in result.output
+    assert all((mine / name / "SENTINEL").exists() for name in _ALL_GEMINI_KITS)
+    assert json.loads(init_config.read_text())["kits_paths"] == [str(mine)]
+
+
+def test_register_kit_in_db_keeps_discovered_at_on_reregistration(tmp_path: Path) -> None:
+    """A re-registration moves updated_at but keeps the first discovered_at."""
+    import sqlite3
+
+    from beddel.cli import init as init_mod
+
+    db_path = tmp_path / "index.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "CREATE TABLE kit_index (name TEXT PRIMARY KEY, version TEXT NOT NULL, "
+            "path TEXT NOT NULL, discovered_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO kit_index VALUES ('core-kit', '0.1.0', '/old', 'first', 'first')"
+        )
+
+    init_mod.register_kit_in_db(db_path, "core-kit", tmp_path / "core-kit")
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT discovered_at, updated_at, path FROM kit_index").fetchone()
+    assert row[0] == "first"
+    assert row[1] != "first"
+    assert row[2] == str(tmp_path / "core-kit")

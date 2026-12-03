@@ -517,8 +517,8 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> bool:
         force: Recreate the database instead of reusing it.
 
     Returns:
-        True if the kits were downloaded into ``kits_dir``; False if every
-        required kit was already found elsewhere.
+        True if the kits are in ``kits_dir`` (downloaded or already there);
+        False if every required kit was found elsewhere.
 
     Raises:
         SystemExit: If one or more kits could not be installed.
@@ -561,7 +561,13 @@ def initialize(provider: str, kits_dir: Path, *, force: bool = False) -> bool:
                     kits_ok = install_present_kits(db_path, first_path, all_kits)
 
     if not skip_download:
-        kits_ok = install_required_kits(db_path, kits_dir, all_kits)
+        # A kits_dir that already holds every kit is used as is: a download
+        # would replace the kit directories in it.
+        if all((kits_dir / name).is_dir() for name in kit_names_needed):
+            click.echo(f"  ✓ All required kits already present in {kits_dir}")
+            kits_ok = install_present_kits(db_path, kits_dir, all_kits)
+        else:
+            kits_ok = install_required_kits(db_path, kits_dir, all_kits)
     if not kits_ok:
         click.echo("\n⚠ Some kits failed. Run 'beddel init' again.", err=True)
         raise SystemExit(1)
@@ -659,7 +665,6 @@ def prompt_bootstrap() -> bool:
         return False
 
     click.echo()
-    kits_dir.mkdir(parents=True, exist_ok=True)
     if initialize(provider, kits_dir):
         _persist_kits_dir(kits_dir)
     return True
